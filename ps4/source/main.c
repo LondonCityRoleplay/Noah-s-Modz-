@@ -1,3 +1,4 @@
+
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -715,7 +716,7 @@ static void GoBack(void)
 
 static void HandleButtonPress(uint32_t button)
 {
-    if (button == ORBIS_PAD_BUTTON_OPTIONS) {
+    if (button == ORBIS_PAD_BUTTON_R1) {
         g_menuOpen = !g_menuOpen;
 
         if (g_menuOpen) {
@@ -824,13 +825,20 @@ static void *InputThread(void *argument)
             uint32_t currentButtons = padData.buttons;
             uint32_t pressedButtons = currentButtons & ~previousButtons;
 
-            if (pressedButtons & ORBIS_PAD_BUTTON_OPTIONS)
-                HandleButtonPress(ORBIS_PAD_BUTTON_OPTIONS);
+            uint32_t openCombo =
+                ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_DOWN;
+
+            int comboPressed =
+                (currentButtons & openCombo) == openCombo &&
+                (previousButtons & openCombo) != openCombo;
+
+            if (comboPressed)
+                HandleButtonPress(ORBIS_PAD_BUTTON_R1);
 
             if (pressedButtons & ORBIS_PAD_BUTTON_UP)
                 HandleButtonPress(ORBIS_PAD_BUTTON_UP);
 
-            if (pressedButtons & ORBIS_PAD_BUTTON_DOWN)
+            if ((pressedButtons & ORBIS_PAD_BUTTON_DOWN) && !comboPressed)
                 HandleButtonPress(ORBIS_PAD_BUTTON_DOWN);
 
             if (pressedButtons & ORBIS_PAD_BUTTON_CROSS)
@@ -863,6 +871,27 @@ static void *InputThread(void *argument)
     }
 
     final_printf("[Noah's Modz] Controller thread stopped\n");
+
+    return NULL;
+}
+
+static void *StartupNotificationThread(void *argument)
+{
+    (void)argument;
+
+    NotifyStatic(TEX_ICON_SYSTEM, "Noah Modz Loaded");
+    sceKernelUsleep(7000000);
+
+    NotifyStatic(TEX_ICON_SYSTEM, "Thank you for using Noah Modz");
+    sceKernelUsleep(7000000);
+
+    NotifyStatic(
+        TEX_ICON_SYSTEM,
+        "Don't forget to join our discord: https://discord.gg/kzmRBmZuGy"
+    );
+    sceKernelUsleep(7000000);
+
+    NotifyStatic(TEX_ICON_SYSTEM, "R1 + Down D-pad to open");
 
     return NULL;
 }
@@ -923,7 +952,25 @@ int32_t attr_public plugin_load(
         );
     }
 
-    NotifyStatic(TEX_ICON_SYSTEM, "Noah's Modz loaded");
+    OrbisPthread notificationThread;
+
+    int32_t notificationResult = scePthreadCreate(
+        &notificationThread,
+        NULL,
+        StartupNotificationThread,
+        NULL,
+        "NoahsModzNotify"
+    );
+
+    if (notificationResult == 0) {
+        scePthreadDetach(notificationThread);
+        final_printf("[Noah's Modz] Startup notification thread created\n");
+    } else {
+        final_printf(
+            "[Noah's Modz] Notification thread creation failed: 0x%08X\n",
+            (unsigned int)notificationResult
+        );
+    }
 
     return 0;
 }
