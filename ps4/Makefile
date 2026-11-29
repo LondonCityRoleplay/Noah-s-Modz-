@@ -45,6 +45,7 @@ LDFLAGS := \
 	--eh-frame-hdr \
 	-L$(OO_PS4_TOOLCHAIN)/lib \
 	-L$(GOLDHEN_SDK) \
+	-lc \
 	-lSceLibcInternal \
 	-lGoldHEN_Hook \
 	-lScePad \
