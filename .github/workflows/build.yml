@@ -1,0 +1,32 @@
+name: Noah's Modz Build Check
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Compile C++ Project
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++
+
+      - name: Configure Project
+        run: |
+          cmake -S . -B build
+
+      - name: Compile Project
+        run: |
+          cmake --build build --parallel
