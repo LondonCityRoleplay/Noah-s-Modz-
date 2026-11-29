@@ -4,17 +4,26 @@ ROOT := $(abspath ..)
 OO_PS4_TOOLCHAIN ?=
 GOLDHEN_SDK ?=
 
-CC := $(OO_PS4_TOOLCHAIN)/bin/orbis-clang
-LD := $(OO_PS4_TOOLCHAIN)/bin/orbis-ld
+CC := clang
+LD := ld.lld
 CREATE_FSELF := $(OO_PS4_TOOLCHAIN)/bin/linux/create-fself
 
 BUILD_DIR := build
 OUTPUT_DIR := bin
 TARGET := $(OUTPUT_DIR)/NoahsModz.prx
+ELF := $(BUILD_DIR)/NoahsModz.elf
 
 COMMON_DIR := $(ROOT)/common
 INCLUDE_DIR := $(ROOT)/include
-SDK_INCLUDE_DIR := $(GOLDHEN_SDK)/include
+
+DEFINES := \
+	-D_BSD_SOURCE=1 \
+	-D__BSD_VISIBLE=1 \
+	-D__PS4__=1 \
+	-DOO=1 \
+	-D__OPENORBIS__=1 \
+	-D__OOPS4__=1 \
+	-D__FINAL__=1
 
 CFLAGS := \
 	--target=x86_64-pc-freebsd12-elf \
@@ -23,9 +32,10 @@ CFLAGS := \
 	-c \
 	-isysroot $(OO_PS4_TOOLCHAIN) \
 	-isystem $(OO_PS4_TOOLCHAIN)/include \
+	-I$(GOLDHEN_SDK)/include \
 	-I$(COMMON_DIR) \
 	-I$(INCLUDE_DIR) \
-	-I$(SDK_INCLUDE_DIR)
+	$(DEFINES)
 
 LDFLAGS := \
 	-m elf_x86_64 \
@@ -40,36 +50,45 @@ LDFLAGS := \
 	-lkernel \
 	-lSceSysmodule
 
-SOURCES := \
-	source/main.c \
-	$(COMMON_DIR)/plugin_common.c
+OBJECTS := \
+	$(BUILD_DIR)/main.o \
+	$(BUILD_DIR)/plugin_common.o
 
-OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SOURCES))
-
-.PHONY: all clean check
+.PHONY: all check clean
 
 all: check $(TARGET)
 
 check:
 	@test -n "$(OO_PS4_TOOLCHAIN)" || (echo "OO_PS4_TOOLCHAIN is not set"; exit 1)
 	@test -n "$(GOLDHEN_SDK)" || (echo "GOLDHEN_SDK is not set"; exit 1)
+	@test -f "$(OO_PS4_TOOLCHAIN)/link.x" || (echo "OpenOrbis linker script not found"; exit 1)
 	@test -f "$(GOLDHEN_SDK)/build/crtprx.o" || (echo "GoldHEN crtprx.o not found"; exit 1)
-	@test -f "$(GOLDHEN_SDK)/libGoldHEN_Hook.a" || (echo "GoldHEN hook library not found"; exit 1)
+	@test -f "$(GOLDHEN_SDK)/libGoldHEN_Hook.a" || (echo "GoldHEN static library not found"; exit 1)
 
-$(BUILD_DIR)/%.o: %.c
-	@mkdir -p $(dir $@)
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
+
+$(OUTPUT_DIR):
+	mkdir -p $(OUTPUT_DIR)
+
+$(BUILD_DIR)/main.o: source/main.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< -o $@
 
-$(TARGET): $(OBJECTS)
-	@mkdir -p $(OUTPUT_DIR)
-	$(LD) $(LDFLAGS) \
+$(BUILD_DIR)/plugin_common.o: $(COMMON_DIR)/plugin_common.c | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< -o $@
+
+$(TARGET): $(OBJECTS) | $(OUTPUT_DIR)
+	$(LD) \
 		$(GOLDHEN_SDK)/build/crtprx.o \
 		$(OBJECTS) \
-		-o $(BUILD_DIR)/NoahsModz.elf
+		-o $(ELF) \
+		$(LDFLAGS)
+
 	$(CREATE_FSELF) \
-		--lib $(BUILD_DIR)/NoahsModz.elf \
-		--paid 0x3800000000000011 \
-		$(TARGET)
+		-in=$(ELF) \
+		-out=$(BUILD_DIR)/NoahsModz.oelf \
+		--lib=$(TARGET) \
+		--paid 0x3800000000000011
 
 clean:
 	rm -rf $(BUILD_DIR) $(OUTPUT_DIR)
