@@ -16,10 +16,11 @@ attr_public const char *g_pluginDesc = "GTA V Story Mode Only";
 attr_public const char *g_pluginAuth = "Noah's Modz";
 attr_public uint32_t g_pluginVersion = 0x00000100;
 
-#define PAGE_COUNT 10
-#define MAIN_OPTION_COUNT 9
+#define PAGE_COUNT 12
+#define MAIN_OPTION_COUNT 11
 #define MAX_PAGE_OPTIONS 16
 #define DISPLAY_TEXT_LENGTH 64
+#define ACHIEVEMENT_COUNT 8
 
 static volatile int g_inputRunning = 0;
 static int g_padHandle = -1;
@@ -31,8 +32,15 @@ static int g_currentPage = 0;
 static int g_selectedIndex = 0;
 
 static NoahMenuDrawList g_menuDrawList;
-
 static uint8_t g_toggleStates[PAGE_COUNT][MAX_PAGE_OPTIONS];
+
+static uint32_t g_accountXP = 0;
+static uint32_t g_featuresUsed = 0;
+static uint32_t g_menuOpens = 0;
+static uint32_t g_sessionSeconds = 0;
+static uint32_t g_sessionTicks = 0;
+
+static uint8_t g_achievementUnlocked[ACHIEVEMENT_COUNT];
 
 static const char *g_pageNames[PAGE_COUNT] = {
     "Main Menu",
@@ -44,7 +52,9 @@ static const char *g_pageNames[PAGE_COUNT] = {
     "Time",
     "Weather",
     "Misc",
-    "Settings"
+    "Settings",
+    "Account",
+    "Achievements"
 };
 
 static const char *g_mainOptions[MAIN_OPTION_COUNT] = {
@@ -56,7 +66,9 @@ static const char *g_mainOptions[MAIN_OPTION_COUNT] = {
     "Time",
     "Weather",
     "Misc",
-    "Settings"
+    "Settings",
+    "Account",
+    "Achievements"
 };
 
 static const char *g_playerOptions[] = {
@@ -136,6 +148,115 @@ static const char *g_settingsOptions[] = {
     "Reset Menu"
 };
 
+static const char *g_accountOptions[] = {
+    "Profile Overview",
+    "View XP",
+    "View Level",
+    "View Playtime",
+    "Features Used",
+    "Menu Opens",
+    "Reset Local Profile"
+};
+
+static const char *g_achievementOptions[ACHIEVEMENT_COUNT] = {
+    "First Launch",
+    "First Menu Open",
+    "Menu Regular",
+    "Feature Explorer",
+    "Feature Expert",
+    "Level 5",
+    "Level 10",
+    "Ten Minutes Played"
+};
+
+static uint32_t GetAccountLevel(void)
+{
+    return (g_accountXP / 100) + 1;
+}
+
+static void AwardXP(uint32_t amount)
+{
+    g_accountXP += amount;
+}
+
+static void UpdateAchievements(void)
+{
+    if (g_menuOpens >= 1)
+        g_achievementUnlocked[1] = 1;
+
+    if (g_menuOpens >= 10)
+        g_achievementUnlocked[2] = 1;
+
+    if (g_featuresUsed >= 10)
+        g_achievementUnlocked[3] = 1;
+
+    if (g_featuresUsed >= 50)
+        g_achievementUnlocked[4] = 1;
+
+    if (GetAccountLevel() >= 5)
+        g_achievementUnlocked[5] = 1;
+
+    if (GetAccountLevel() >= 10)
+        g_achievementUnlocked[6] = 1;
+
+    if (g_sessionSeconds >= 600)
+        g_achievementUnlocked[7] = 1;
+}
+
+static void RegisterFeatureUse(void)
+{
+    g_featuresUsed++;
+    AwardXP(5);
+    UpdateAchievements();
+}
+
+static void PrintAccountOverview(void)
+{
+    final_printf("\n[Noah's Modz] LOCAL ACCOUNT PROFILE\n");
+    final_printf("[Account] Level: %u\n", GetAccountLevel());
+    final_printf("[Account] XP: %u\n", g_accountXP);
+    final_printf("[Account] XP to next level: %u\n",
+        100 - (g_accountXP % 100));
+    final_printf("[Account] Features used: %u\n", g_featuresUsed);
+    final_printf("[Account] Menu opens: %u\n", g_menuOpens);
+    final_printf("[Account] Session playtime: %u minutes, %u seconds\n",
+        g_sessionSeconds / 60,
+        g_sessionSeconds % 60);
+}
+
+static void PrintAchievementStatus(int index)
+{
+    if (index < 0 || index >= ACHIEVEMENT_COUNT)
+        return;
+
+    final_printf(
+        "[Noah's Modz] Achievement: %s [%s]\n",
+        g_achievementOptions[index],
+        g_achievementUnlocked[index] ? "UNLOCKED" : "LOCKED"
+    );
+}
+
+static void ResetLocalProfile(void)
+{
+    g_accountXP = 0;
+    g_featuresUsed = 0;
+    g_menuOpens = 0;
+    g_sessionSeconds = 0;
+    g_sessionTicks = 0;
+
+    memset(
+        g_achievementUnlocked,
+        0,
+        sizeof(g_achievementUnlocked)
+    );
+
+    g_achievementUnlocked[0] = 1;
+
+    UpdateAchievements();
+
+    final_printf("[Noah's Modz] Local profile reset\n");
+}
+
 static const char **GetCurrentOptions(int *count)
 {
     switch (g_currentPage) {
@@ -179,6 +300,14 @@ static const char **GetCurrentOptions(int *count)
             *count = sizeof(g_settingsOptions) / sizeof(g_settingsOptions[0]);
             return g_settingsOptions;
 
+        case 10:
+            *count = sizeof(g_accountOptions) / sizeof(g_accountOptions[0]);
+            return g_accountOptions;
+
+        case 11:
+            *count = ACHIEVEMENT_COUNT;
+            return g_achievementOptions;
+
         default:
             *count = 0;
             return NULL;
@@ -217,18 +346,22 @@ static void BuildDisplayOptions(
     char displayOptions[MAX_PAGE_OPTIONS][DISPLAY_TEXT_LENGTH]
 )
 {
-    int i;
-
-    for (i = 0; i < optionCount && i < MAX_PAGE_OPTIONS; i++) {
-        if (IsToggleOption(g_currentPage, i)) {
+    for (int i = 0; i < optionCount && i < MAX_PAGE_OPTIONS; i++) {
+        if (g_currentPage == 11) {
             snprintf(
                 displayOptions[i],
                 DISPLAY_TEXT_LENGTH,
                 "%s [%s]",
                 options[i],
-                g_toggleStates[g_currentPage][i]
-                    ? "ON"
-                    : "OFF"
+                g_achievementUnlocked[i] ? "UNLOCKED" : "LOCKED"
+            );
+        } else if (IsToggleOption(g_currentPage, i)) {
+            snprintf(
+                displayOptions[i],
+                DISPLAY_TEXT_LENGTH,
+                "%s [%s]",
+                options[i],
+                g_toggleStates[g_currentPage][i] ? "ON" : "OFF"
             );
         } else {
             snprintf(
@@ -252,15 +385,10 @@ static void RefreshMenu(void)
     if (optionCount > MAX_PAGE_OPTIONS)
         optionCount = MAX_PAGE_OPTIONS;
 
-    BuildDisplayOptions(
-        options,
-        optionCount,
-        displayOptions
-    );
+    BuildDisplayOptions(options, optionCount, displayOptions);
 
-    for (int i = 0; i < optionCount; i++) {
+    for (int i = 0; i < optionCount; i++)
         displayPointers[i] = displayOptions[i];
-    }
 
     NoahMenuRender_Build(
         &g_menuDrawList,
@@ -284,14 +412,19 @@ static void PrintMenuState(void)
     );
 
     for (int i = 0; i < optionCount; i++) {
-        if (IsToggleOption(g_currentPage, i)) {
+        if (g_currentPage == 11) {
             final_printf(
                 "[Noah's Modz] %s %s [%s]\n",
                 i == g_selectedIndex ? ">" : " ",
                 options[i],
-                g_toggleStates[g_currentPage][i]
-                    ? "ON"
-                    : "OFF"
+                g_achievementUnlocked[i] ? "UNLOCKED" : "LOCKED"
+            );
+        } else if (IsToggleOption(g_currentPage, i)) {
+            final_printf(
+                "[Noah's Modz] %s %s [%s]\n",
+                i == g_selectedIndex ? ">" : " ",
+                options[i],
+                g_toggleStates[g_currentPage][i] ? "ON" : "OFF"
             );
         } else {
             final_printf(
@@ -335,11 +468,56 @@ static void NavigateDown(void)
     PrintMenuState();
 }
 
+static void SelectAccountOption(int index)
+{
+    switch (index) {
+        case 0:
+            PrintAccountOverview();
+            break;
+
+        case 1:
+            final_printf("[Account] XP: %u\n", g_accountXP);
+            break;
+
+        case 2:
+            final_printf("[Account] Level: %u\n", GetAccountLevel());
+            break;
+
+        case 3:
+            final_printf(
+                "[Account] Playtime: %u minutes, %u seconds\n",
+                g_sessionSeconds / 60,
+                g_sessionSeconds % 60
+            );
+            break;
+
+        case 4:
+            final_printf("[Account] Features used: %u\n", g_featuresUsed);
+            break;
+
+        case 5:
+            final_printf("[Account] Menu opens: %u\n", g_menuOpens);
+            break;
+
+        case 6:
+            ResetLocalProfile();
+            break;
+
+        default:
+            break;
+    }
+}
+
 static void SelectOption(void)
 {
     if (g_currentPage == 0) {
         g_currentPage = g_selectedIndex + 1;
         g_selectedIndex = 0;
+
+        if (g_currentPage == 11) {
+            g_achievementUnlocked[0] = 1;
+            UpdateAchievements();
+        }
 
         PrintMenuState();
         return;
@@ -348,8 +526,18 @@ static void SelectOption(void)
     int optionCount = 0;
     const char **options = GetCurrentOptions(&optionCount);
 
-    if (g_selectedIndex < 0 ||
-        g_selectedIndex >= optionCount) {
+    if (g_selectedIndex < 0 || g_selectedIndex >= optionCount)
+        return;
+
+    if (g_currentPage == 10) {
+        SelectAccountOption(g_selectedIndex);
+        PrintMenuState();
+        return;
+    }
+
+    if (g_currentPage == 11) {
+        PrintAchievementStatus(g_selectedIndex);
+        PrintMenuState();
         return;
     }
 
@@ -357,22 +545,26 @@ static void SelectOption(void)
         g_toggleStates[g_currentPage][g_selectedIndex] =
             !g_toggleStates[g_currentPage][g_selectedIndex];
 
+        RegisterFeatureUse();
+
         final_printf(
             "[Noah's Modz] %s: %s\n",
             options[g_selectedIndex],
-            g_toggleStates[g_currentPage][g_selectedIndex]
-                ? "ON"
-                : "OFF"
+            g_toggleStates[g_currentPage][g_selectedIndex] ? "ON" : "OFF"
         );
 
         PrintMenuState();
         return;
     }
 
+    RegisterFeatureUse();
+
     final_printf(
         "[Noah's Modz] Selected: %s\n",
         options[g_selectedIndex]
     );
+
+    PrintMenuState();
 }
 
 static void GoBack(void)
@@ -386,7 +578,6 @@ static void GoBack(void)
     }
 
     g_menuOpen = 0;
-
     final_printf("[Noah's Modz] Menu closed\n");
 }
 
@@ -398,6 +589,10 @@ static void HandleButtonPress(uint32_t button)
         if (g_menuOpen) {
             g_currentPage = 0;
             g_selectedIndex = 0;
+
+            g_menuOpens++;
+            AwardXP(10);
+            UpdateAchievements();
 
             PrintMenuState();
 
@@ -494,8 +689,7 @@ static void *InputThread(void *argument)
 
         if (result == 0 && padData.connected) {
             uint32_t currentButtons = padData.buttons;
-            uint32_t pressedButtons =
-                currentButtons & ~previousButtons;
+            uint32_t pressedButtons = currentButtons & ~previousButtons;
 
             if (pressedButtons & ORBIS_PAD_BUTTON_OPTIONS)
                 HandleButtonPress(ORBIS_PAD_BUTTON_OPTIONS);
@@ -513,6 +707,14 @@ static void *InputThread(void *argument)
                 HandleButtonPress(ORBIS_PAD_BUTTON_CIRCLE);
 
             previousButtons = currentButtons;
+        }
+
+        g_sessionTicks++;
+
+        if (g_sessionTicks >= 100) {
+            g_sessionTicks = 0;
+            g_sessionSeconds++;
+            UpdateAchievements();
         }
 
         sceKernelUsleep(10000);
@@ -537,12 +739,23 @@ int32_t attr_public plugin_load(
     (void)argv;
 
     memset(g_toggleStates, 0, sizeof(g_toggleStates));
+    memset(g_achievementUnlocked, 0, sizeof(g_achievementUnlocked));
+
+    g_accountXP = 0;
+    g_featuresUsed = 0;
+    g_menuOpens = 0;
+    g_sessionSeconds = 0;
+    g_sessionTicks = 0;
+
+    g_achievementUnlocked[0] = 1;
 
     NoahMenuDrawList_Reset(&g_menuDrawList);
 
     final_printf("[Noah's Modz] Plugin Started\n");
     final_printf("[Noah's Modz] Version: 1.0.0\n");
     final_printf("[Noah's Modz] GTA V Story Mode Only\n");
+    final_printf("[Noah's Modz] Account system initialised\n");
+    final_printf("[Noah's Modz] Custom achievements initialised\n");
 
     g_inputRunning = 1;
 
@@ -556,7 +769,6 @@ int32_t attr_public plugin_load(
 
     if (result == 0) {
         g_inputThreadStarted = 1;
-
         final_printf("[Noah's Modz] Controller thread created\n");
     } else {
         g_inputRunning = 0;
