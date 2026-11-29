@@ -8,6 +8,7 @@
 #include <orbis/libkernel.h>
 
 #include "plugin_common.h"
+#include "menu_render.h"
 
 attr_public const char *g_pluginName = "Noah's Modz";
 attr_public const char *g_pluginDesc = "GTA V Story Mode Only";
@@ -25,6 +26,8 @@ static int g_inputThreadStarted = 0;
 static volatile int g_menuOpen = 0;
 static int g_currentPage = 0;
 static int g_selectedIndex = 0;
+
+static NoahMenuDrawList g_menuDrawList;
 
 static const char *g_pageNames[PAGE_COUNT] = {
     "Main Menu",
@@ -177,10 +180,26 @@ static const char **GetCurrentOptions(int *count)
     }
 }
 
+static void RefreshMenu(void)
+{
+    int optionCount = 0;
+    const char **options = GetCurrentOptions(&optionCount);
+
+    NoahMenuRender_Build(
+        &g_menuDrawList,
+        g_pageNames[g_currentPage],
+        options,
+        optionCount,
+        g_selectedIndex
+    );
+}
+
 static void PrintMenuState(void)
 {
     int optionCount = 0;
     const char **options = GetCurrentOptions(&optionCount);
+
+    RefreshMenu();
 
     final_printf(
         "[Noah's Modz] Page: %s\n",
@@ -269,8 +288,8 @@ static void HandleButtonPress(uint32_t button)
         if (g_menuOpen) {
             g_currentPage = 0;
             g_selectedIndex = 0;
-            final_printf("[Noah's Modz] Menu opened\n");
             PrintMenuState();
+            final_printf("[Noah's Modz] Menu opened\n");
         } else {
             final_printf("[Noah's Modz] Menu closed\n");
         }
@@ -400,9 +419,12 @@ static void *InputThread(void *argument)
 int32_t attr_public plugin_load(
     int32_t argc,
     const char *argv[]
-) {
+)
+{
     (void)argc;
     (void)argv;
+
+    NoahMenuDrawList_Reset(&g_menuDrawList);
 
     final_printf("[Noah's Modz] Plugin Started\n");
     final_printf("[Noah's Modz] Version: 1.0.0\n");
@@ -438,7 +460,8 @@ int32_t attr_public plugin_load(
 int32_t attr_public plugin_unload(
     int32_t argc,
     const char *argv[]
-) {
+)
+{
     (void)argc;
     (void)argv;
 
@@ -457,7 +480,8 @@ int32_t attr_public plugin_unload(
 s32 attr_module_hidden module_start(
     s64 argc,
     const void *args
-) {
+)
+{
     (void)argc;
     (void)args;
 
@@ -467,7 +491,8 @@ s32 attr_module_hidden module_start(
 s32 attr_module_hidden module_stop(
     s64 argc,
     const void *args
-) {
+)
+{
     (void)argc;
     (void)args;
 
