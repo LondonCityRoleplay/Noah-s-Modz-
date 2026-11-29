@@ -1,4 +1,5 @@
-name: Noah's Modz Build Check
+
+name: Noah's Modz Build
 
 on:
   push:
@@ -10,8 +11,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    name: Compile C++ Project
+  portable-build:
+    name: Portable C++ Build
     runs-on: ubuntu-latest
 
     steps:
@@ -24,9 +25,60 @@ jobs:
           sudo apt-get install -y cmake g++
 
       - name: Configure Project
-        run: |
-          cmake -S . -B build
+        run: cmake -S . -B build
 
       - name: Compile Project
+        run: cmake --build build --parallel
+
+  ps4-plugin-build:
+    name: PS4 GoldHEN Plugin Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Noah's Modz
+        uses: actions/checkout@v4
+
+      - name: Checkout GoldHEN SDK
+        uses: actions/checkout@v4
+        with:
+          repository: GoldHEN/GoldHEN_Plugins_SDK
+          path: GoldHEN_SDK
+
+      - name: Install Build Tools
         run: |
-          cmake --build build --parallel
+          sudo apt-get update
+          sudo apt-get install -y make llvm lld clang curl
+
+      - name: Download OpenOrbis Toolchain
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/toolchain"
+          curl -L \
+            https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/latest/download/toolchain.tar.gz \
+            -o "$GITHUB_WORKSPACE/toolchain.tar.gz"
+          tar -xzf "$GITHUB_WORKSPACE/toolchain.tar.gz" \
+            -C "$GITHUB_WORKSPACE/toolchain"
+
+          TOOLCHAIN_LINK="$(find "$GITHUB_WORKSPACE/toolchain" -type f -name link.x -print -quit)"
+
+          if [ -z "$TOOLCHAIN_LINK" ]; then
+            echo "OpenOrbis toolchain link.x was not found."
+            exit 1
+          fi
+
+          echo "OO_PS4_TOOLCHAIN=$(dirname "$TOOLCHAIN_LINK")" >> "$GITHUB_ENV"
+          echo "GOLDHEN_SDK=$GITHUB_WORKSPACE/GoldHEN_SDK" >> "$GITHUB_ENV"
+
+      - name: Build GoldHEN SDK
+        run: |
+          make -C "$GITHUB_WORKSPACE/GoldHEN_SDK"
+
+      - name: Build Noah's Modz PS4 Plugin
+        run: |
+          make -C "$GITHUB_WORKSPACE/ps4"
+
+      - name: Upload PS4 Plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noahs-Modz-PS4-Plugin
+          path: ps4/bin/NoahsModz.prx
+          if-no-files-found: error
