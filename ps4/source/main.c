@@ -24,14 +24,17 @@ static void HandleButtonPress(uint32_t button)
 {
     if (button == ORBIS_PAD_BUTTON_OPTIONS) {
         g_menuOpen = !g_menuOpen;
+
         final_printf(
             "[Noah's Modz] Menu state: %s\n",
             g_menuOpen ? "OPEN" : "CLOSED"
         );
+
         return;
     }
 
-    if (!g_menuOpen) return;
+    if (!g_menuOpen)
+        return;
 
     if (button == ORBIS_PAD_BUTTON_UP)
         final_printf("[Noah's Modz] UP\n");
@@ -51,36 +54,47 @@ static void *InputThread(void *argument)
 {
     (void)argument;
 
-    int32_t userId = -1;
-    OrbisPadData padData;
+    int32_t userId = ORBIS_USER_SERVICE_USER_ID_INVALID;
     uint32_t previousButtons = 0;
+
+    OrbisPadData padData = {0};
+    OrbisUserServiceInitializeParams userParams = {0};
 
     final_printf("[Noah's Modz] Controller thread started\n");
 
-    int32_t serviceResult = sceUserServiceInitialize(NULL);
+    int32_t padInitResult = scePadInit();
+
+    if (padInitResult != 0) {
+        final_printf(
+            "[Noah's Modz] Pad initialisation failed: 0x%08X\n",
+            (unsigned int)padInitResult
+        );
+
+        g_inputRunning = 0;
+        return NULL;
+    }
+
+    userParams.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
+
+    int32_t serviceResult = sceUserServiceInitialize(&userParams);
+
     if (serviceResult != 0) {
         final_printf(
-            "[Noah's Modz] User service init: 0x%08X\n",
+            "[Noah's Modz] User service returned: 0x%08X\n",
             (unsigned int)serviceResult
         );
     }
 
     int32_t userResult = sceUserServiceGetInitialUser(&userId);
+
     if (userResult != 0) {
         final_printf(
             "[Noah's Modz] Active user lookup failed: 0x%08X\n",
             (unsigned int)userResult
         );
+
         g_inputRunning = 0;
         return NULL;
-    }
-
-    int32_t padInitResult = scePadInit();
-    if (padInitResult != 0) {
-        final_printf(
-            "[Noah's Modz] Pad init returned: 0x%08X\n",
-            (unsigned int)padInitResult
-        );
     }
 
     g_padHandle = scePadOpen(
@@ -95,6 +109,7 @@ static void *InputThread(void *argument)
             "[Noah's Modz] Controller open failed: 0x%08X\n",
             (unsigned int)g_padHandle
         );
+
         g_inputRunning = 0;
         return NULL;
     }
@@ -102,11 +117,12 @@ static void *InputThread(void *argument)
     final_printf("[Noah's Modz] Controller connected\n");
 
     while (g_inputRunning) {
-        int32_t result = scePadRead(g_padHandle, &padData, 1);
+        int32_t result = scePadReadState(g_padHandle, &padData);
 
         if (result == 0 && padData.connected) {
             uint32_t currentButtons = padData.buttons;
-            uint32_t pressedButtons = currentButtons & ~previousButtons;
+            uint32_t pressedButtons =
+                currentButtons & ~previousButtons;
 
             if (pressedButtons & ORBIS_PAD_BUTTON_OPTIONS)
                 HandleButtonPress(ORBIS_PAD_BUTTON_OPTIONS);
@@ -141,12 +157,13 @@ static void *InputThread(void *argument)
     }
 
     final_printf("[Noah's Modz] Controller thread stopped\n");
+
     return NULL;
 }
 
 int32_t attr_public plugin_load(
     int32_t argc,
-    const char* argv[]
+    const char *argv[]
 ) {
     (void)argc;
     (void)argv;
@@ -170,6 +187,7 @@ int32_t attr_public plugin_load(
         final_printf("[Noah's Modz] Controller thread created\n");
     } else {
         g_inputRunning = 0;
+
         final_printf(
             "[Noah's Modz] Thread creation failed: 0x%08X\n",
             (unsigned int)result
@@ -177,12 +195,13 @@ int32_t attr_public plugin_load(
     }
 
     NotifyStatic(TEX_ICON_SYSTEM, "Noah's Modz loaded");
+
     return 0;
 }
 
 int32_t attr_public plugin_unload(
     int32_t argc,
-    const char* argv[]
+    const char *argv[]
 ) {
     (void)argc;
     (void)argv;
@@ -195,6 +214,7 @@ int32_t attr_public plugin_unload(
     }
 
     final_printf("[Noah's Modz] Plugin Unloaded\n");
+
     return 0;
 }
 
@@ -204,6 +224,7 @@ s32 attr_module_hidden module_start(
 ) {
     (void)argc;
     (void)args;
+
     return 0;
 }
 
@@ -213,5 +234,6 @@ s32 attr_module_hidden module_stop(
 ) {
     (void)argc;
     (void)args;
+
     return 0;
 }
