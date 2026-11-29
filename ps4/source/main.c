@@ -1,4 +1,3 @@
-
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -11,6 +10,11 @@
 #include "plugin_common.h"
 #include "menu_render.h"
 
+#define PROFILE_PATH "/data/GoldHEN/NoahsModz_profile.dat"
+#define PROFILE_TEMP_PATH "/data/GoldHEN/NoahsModz_profile.tmp"
+#define PROFILE_MAGIC 0x4E4D5A31
+#define PROFILE_VERSION 1
+
 attr_public const char *g_pluginName = "Noah's Modz";
 attr_public const char *g_pluginDesc = "GTA V Story Mode Only";
 attr_public const char *g_pluginAuth = "Noah's Modz";
@@ -21,6 +25,16 @@ attr_public uint32_t g_pluginVersion = 0x00000100;
 #define MAX_PAGE_OPTIONS 16
 #define DISPLAY_TEXT_LENGTH 64
 #define ACHIEVEMENT_COUNT 8
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t accountXP;
+    uint32_t featuresUsed;
+    uint32_t menuOpens;
+    uint32_t playtimeSeconds;
+    uint8_t achievements[ACHIEVEMENT_COUNT];
+} NoahProfile;
 
 static volatile int g_inputRunning = 0;
 static int g_padHandle = -1;
@@ -174,11 +188,6 @@ static uint32_t GetAccountLevel(void)
     return (g_accountXP / 100) + 1;
 }
 
-static void AwardXP(uint32_t amount)
-{
-    g_accountXP += amount;
-}
-
 static void UpdateAchievements(void)
 {
     if (g_menuOpens >= 1)
@@ -203,11 +212,132 @@ static void UpdateAchievements(void)
         g_achievementUnlocked[7] = 1;
 }
 
+static void SaveLocalProfile(void)
+{
+    NoahProfile profile;
+
+    memset(&profile, 0, sizeof(profile));
+
+    profile.magic = PROFILE_MAGIC;
+    profile.version = PROFILE_VERSION;
+    profile.accountXP = g_accountXP;
+    profile.featuresUsed = g_featuresUsed;
+    profile.menuOpens = g_menuOpens;
+    profile.playtimeSeconds = g_sessionSeconds;
+
+    memcpy(
+        profile.achievements,
+        g_achievementUnlocked,
+        sizeof(g_achievementUnlocked)
+    );
+
+    FILE *file = fopen(PROFILE_TEMP_PATH, "wb");
+
+    if (!file) {
+        final_printf("[Account] Could not open profile for saving\n");
+        return;
+    }
+
+    size_t written = fwrite(&profile, sizeof(profile), 1, file);
+    fclose(file);
+
+    if (written != 1) {
+        remove(PROFILE_TEMP_PATH);
+        final_printf("[Account] Profile write failed\n");
+        return;
+    }
+
+    if (rename(PROFILE_TEMP_PATH, PROFILE_PATH) != 0) {
+        final_printf("[Account] Profile replacement failed\n");
+        return;
+    }
+
+    final_printf("[Account] Profile saved\n");
+}
+
+static void LoadLocalProfile(void)
+{
+    NoahProfile profile;
+
+    memset(&profile, 0, sizeof(profile));
+
+    FILE *file = fopen(PROFILE_PATH, "rb");
+
+    if (!file) {
+        g_accountXP = 0;
+        g_featuresUsed = 0;
+        g_menuOpens = 0;
+        g_sessionSeconds = 0;
+
+        memset(
+            g_achievementUnlocked,
+            0,
+            sizeof(g_achievementUnlocked)
+        );
+
+        g_achievementUnlocked[0] = 1;
+
+        final_printf("[Account] Creating new local profile\n");
+        SaveLocalProfile();
+        return;
+    }
+
+    size_t readCount = fread(&profile, sizeof(profile), 1, file);
+    fclose(file);
+
+    if (readCount != 1 ||
+        profile.magic != PROFILE_MAGIC ||
+        profile.version != PROFILE_VERSION) {
+
+        final_printf("[Account] Invalid profile detected\n");
+
+        g_accountXP = 0;
+        g_featuresUsed = 0;
+        g_menuOpens = 0;
+        g_sessionSeconds = 0;
+
+        memset(
+            g_achievementUnlocked,
+            0,
+            sizeof(g_achievementUnlocked)
+        );
+
+        g_achievementUnlocked[0] = 1;
+
+        SaveLocalProfile();
+        return;
+    }
+
+    g_accountXP = profile.accountXP;
+    g_featuresUsed = profile.featuresUsed;
+    g_menuOpens = profile.menuOpens;
+    g_sessionSeconds = profile.playtimeSeconds;
+
+    memcpy(
+        g_achievementUnlocked,
+        profile.achievements,
+        sizeof(g_achievementUnlocked)
+    );
+
+    UpdateAchievements();
+
+    final_printf("[Account] Profile loaded successfully\n");
+    final_printf("[Account] Level: %u\n", GetAccountLevel());
+    final_printf("[Account] XP: %u\n", g_accountXP);
+}
+
+static void AwardXP(uint32_t amount)
+{
+    g_accountXP += amount;
+    SaveLocalProfile();
+}
+
 static void RegisterFeatureUse(void)
 {
     g_featuresUsed++;
     AwardXP(5);
     UpdateAchievements();
+    SaveLocalProfile();
 }
 
 static void PrintAccountOverview(void)
@@ -219,7 +349,7 @@ static void PrintAccountOverview(void)
         100 - (g_accountXP % 100));
     final_printf("[Account] Features used: %u\n", g_featuresUsed);
     final_printf("[Account] Menu opens: %u\n", g_menuOpens);
-    final_printf("[Account] Session playtime: %u minutes, %u seconds\n",
+    final_printf("[Account] Total playtime: %u minutes, %u seconds\n",
         g_sessionSeconds / 60,
         g_sessionSeconds % 60);
 }
@@ -253,6 +383,7 @@ static void ResetLocalProfile(void)
     g_achievementUnlocked[0] = 1;
 
     UpdateAchievements();
+    SaveLocalProfile();
 
     final_printf("[Noah's Modz] Local profile reset\n");
 }
@@ -517,6 +648,7 @@ static void SelectOption(void)
         if (g_currentPage == 11) {
             g_achievementUnlocked[0] = 1;
             UpdateAchievements();
+            SaveLocalProfile();
         }
 
         PrintMenuState();
@@ -593,6 +725,7 @@ static void HandleButtonPress(uint32_t button)
             g_menuOpens++;
             AwardXP(10);
             UpdateAchievements();
+            SaveLocalProfile();
 
             PrintMenuState();
 
@@ -714,7 +847,11 @@ static void *InputThread(void *argument)
         if (g_sessionTicks >= 100) {
             g_sessionTicks = 0;
             g_sessionSeconds++;
+
             UpdateAchievements();
+
+            if ((g_sessionSeconds % 30) == 0)
+                SaveLocalProfile();
         }
 
         sceKernelUsleep(10000);
@@ -739,7 +876,6 @@ int32_t attr_public plugin_load(
     (void)argv;
 
     memset(g_toggleStates, 0, sizeof(g_toggleStates));
-    memset(g_achievementUnlocked, 0, sizeof(g_achievementUnlocked));
 
     g_accountXP = 0;
     g_featuresUsed = 0;
@@ -747,15 +883,23 @@ int32_t attr_public plugin_load(
     g_sessionSeconds = 0;
     g_sessionTicks = 0;
 
-    g_achievementUnlocked[0] = 1;
+    memset(
+        g_achievementUnlocked,
+        0,
+        sizeof(g_achievementUnlocked)
+    );
 
     NoahMenuDrawList_Reset(&g_menuDrawList);
+
+    LoadLocalProfile();
+
+    g_achievementUnlocked[0] = 1;
+    SaveLocalProfile();
 
     final_printf("[Noah's Modz] Plugin Started\n");
     final_printf("[Noah's Modz] Version: 1.0.0\n");
     final_printf("[Noah's Modz] GTA V Story Mode Only\n");
-    final_printf("[Noah's Modz] Account system initialised\n");
-    final_printf("[Noah's Modz] Custom achievements initialised\n");
+    final_printf("[Noah's Modz] Persistent account system initialised\n");
 
     g_inputRunning = 1;
 
@@ -798,6 +942,8 @@ int32_t attr_public plugin_unload(
         scePthreadJoin(g_inputThread, NULL);
         g_inputThreadStarted = 0;
     }
+
+    SaveLocalProfile();
 
     final_printf("[Noah's Modz] Plugin Unloaded\n");
 
