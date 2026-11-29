@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
@@ -17,6 +18,8 @@ attr_public uint32_t g_pluginVersion = 0x00000100;
 
 #define PAGE_COUNT 10
 #define MAIN_OPTION_COUNT 9
+#define MAX_PAGE_OPTIONS 16
+#define DISPLAY_TEXT_LENGTH 64
 
 static volatile int g_inputRunning = 0;
 static int g_padHandle = -1;
@@ -28,6 +31,8 @@ static int g_currentPage = 0;
 static int g_selectedIndex = 0;
 
 static NoahMenuDrawList g_menuDrawList;
+
+static uint8_t g_toggleStates[PAGE_COUNT][MAX_PAGE_OPTIONS];
 
 static const char *g_pageNames[PAGE_COUNT] = {
     "Main Menu",
@@ -180,15 +185,87 @@ static const char **GetCurrentOptions(int *count)
     }
 }
 
+static int IsToggleOption(int page, int index)
+{
+    switch (page) {
+        case 1:
+            return index >= 0 && index <= 5;
+
+        case 2:
+            return index >= 0 && index <= 4;
+
+        case 3:
+            return index == 2 || index == 3;
+
+        case 5:
+            return index >= 0 && index <= 3;
+
+        case 6:
+            return index == 4;
+
+        case 9:
+            return index == 2;
+
+        default:
+            return 0;
+    }
+}
+
+static void BuildDisplayOptions(
+    const char **options,
+    int optionCount,
+    char displayOptions[MAX_PAGE_OPTIONS][DISPLAY_TEXT_LENGTH]
+)
+{
+    int i;
+
+    for (i = 0; i < optionCount && i < MAX_PAGE_OPTIONS; i++) {
+        if (IsToggleOption(g_currentPage, i)) {
+            snprintf(
+                displayOptions[i],
+                DISPLAY_TEXT_LENGTH,
+                "%s [%s]",
+                options[i],
+                g_toggleStates[g_currentPage][i]
+                    ? "ON"
+                    : "OFF"
+            );
+        } else {
+            snprintf(
+                displayOptions[i],
+                DISPLAY_TEXT_LENGTH,
+                "%s",
+                options[i]
+            );
+        }
+    }
+}
+
 static void RefreshMenu(void)
 {
     int optionCount = 0;
     const char **options = GetCurrentOptions(&optionCount);
 
+    char displayOptions[MAX_PAGE_OPTIONS][DISPLAY_TEXT_LENGTH];
+    const char *displayPointers[MAX_PAGE_OPTIONS];
+
+    if (optionCount > MAX_PAGE_OPTIONS)
+        optionCount = MAX_PAGE_OPTIONS;
+
+    BuildDisplayOptions(
+        options,
+        optionCount,
+        displayOptions
+    );
+
+    for (int i = 0; i < optionCount; i++) {
+        displayPointers[i] = displayOptions[i];
+    }
+
     NoahMenuRender_Build(
         &g_menuDrawList,
         g_pageNames[g_currentPage],
-        options,
+        displayPointers,
         optionCount,
         g_selectedIndex
     );
@@ -207,11 +284,22 @@ static void PrintMenuState(void)
     );
 
     for (int i = 0; i < optionCount; i++) {
-        final_printf(
-            "[Noah's Modz] %s %s\n",
-            i == g_selectedIndex ? ">" : " ",
-            options[i]
-        );
+        if (IsToggleOption(g_currentPage, i)) {
+            final_printf(
+                "[Noah's Modz] %s %s [%s]\n",
+                i == g_selectedIndex ? ">" : " ",
+                options[i],
+                g_toggleStates[g_currentPage][i]
+                    ? "ON"
+                    : "OFF"
+            );
+        } else {
+            final_printf(
+                "[Noah's Modz] %s %s\n",
+                i == g_selectedIndex ? ">" : " ",
+                options[i]
+            );
+        }
     }
 }
 
@@ -252,6 +340,7 @@ static void SelectOption(void)
     if (g_currentPage == 0) {
         g_currentPage = g_selectedIndex + 1;
         g_selectedIndex = 0;
+
         PrintMenuState();
         return;
     }
@@ -259,12 +348,31 @@ static void SelectOption(void)
     int optionCount = 0;
     const char **options = GetCurrentOptions(&optionCount);
 
-    if (g_selectedIndex >= 0 && g_selectedIndex < optionCount) {
-        final_printf(
-            "[Noah's Modz] Selected: %s\n",
-            options[g_selectedIndex]
-        );
+    if (g_selectedIndex < 0 ||
+        g_selectedIndex >= optionCount) {
+        return;
     }
+
+    if (IsToggleOption(g_currentPage, g_selectedIndex)) {
+        g_toggleStates[g_currentPage][g_selectedIndex] =
+            !g_toggleStates[g_currentPage][g_selectedIndex];
+
+        final_printf(
+            "[Noah's Modz] %s: %s\n",
+            options[g_selectedIndex],
+            g_toggleStates[g_currentPage][g_selectedIndex]
+                ? "ON"
+                : "OFF"
+        );
+
+        PrintMenuState();
+        return;
+    }
+
+    final_printf(
+        "[Noah's Modz] Selected: %s\n",
+        options[g_selectedIndex]
+    );
 }
 
 static void GoBack(void)
@@ -272,11 +380,13 @@ static void GoBack(void)
     if (g_currentPage != 0) {
         g_currentPage = 0;
         g_selectedIndex = 0;
+
         PrintMenuState();
         return;
     }
 
     g_menuOpen = 0;
+
     final_printf("[Noah's Modz] Menu closed\n");
 }
 
@@ -288,7 +398,9 @@ static void HandleButtonPress(uint32_t button)
         if (g_menuOpen) {
             g_currentPage = 0;
             g_selectedIndex = 0;
+
             PrintMenuState();
+
             final_printf("[Noah's Modz] Menu opened\n");
         } else {
             final_printf("[Noah's Modz] Menu closed\n");
@@ -424,6 +536,8 @@ int32_t attr_public plugin_load(
     (void)argc;
     (void)argv;
 
+    memset(g_toggleStates, 0, sizeof(g_toggleStates));
+
     NoahMenuDrawList_Reset(&g_menuDrawList);
 
     final_printf("[Noah's Modz] Plugin Started\n");
@@ -442,6 +556,7 @@ int32_t attr_public plugin_load(
 
     if (result == 0) {
         g_inputThreadStarted = 1;
+
         final_printf("[Noah's Modz] Controller thread created\n");
     } else {
         g_inputRunning = 0;
