@@ -58,6 +58,7 @@ LDFLAGS := \
 OBJECTS := \
 	$(BUILD_DIR)/main.o \
 	$(BUILD_DIR)/menu_draw_list.o \
+	$(BUILD_DIR)/menu_render.o \
 	$(BUILD_DIR)/plugin_common.o
 
 .PHONY: all check clean
@@ -77,10 +78,13 @@ $(BUILD_DIR):
 $(OUTPUT_DIR):
 	mkdir -p $(OUTPUT_DIR)
 
-$(BUILD_DIR)/main.o: $(SOURCE_DIR)/main.c $(SOURCE_DIR)/menu_draw_list.h | $(BUILD_DIR)
+$(BUILD_DIR)/main.o: $(SOURCE_DIR)/main.c $(SOURCE_DIR)/menu_draw_list.h $(SOURCE_DIR)/menu_render.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< -o $@
 
 $(BUILD_DIR)/menu_draw_list.o: $(SOURCE_DIR)/menu_draw_list.c $(SOURCE_DIR)/menu_draw_list.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< -o $@
+
+$(BUILD_DIR)/menu_render.o: $(SOURCE_DIR)/menu_render.c $(SOURCE_DIR)/menu_render.h $(SOURCE_DIR)/menu_draw_list.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< -o $@
 
 $(BUILD_DIR)/plugin_common.o: $(COMMON_DIR)/plugin_common.c | $(BUILD_DIR)
