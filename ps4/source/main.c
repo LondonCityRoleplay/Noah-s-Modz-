@@ -14,21 +14,266 @@ attr_public const char *g_pluginDesc = "GTA V Story Mode Only";
 attr_public const char *g_pluginAuth = "Noah's Modz";
 attr_public uint32_t g_pluginVersion = 0x00000100;
 
+#define PAGE_COUNT 10
+#define MAIN_OPTION_COUNT 9
+
 static volatile int g_inputRunning = 0;
 static int g_padHandle = -1;
 static OrbisPthread g_inputThread;
 static int g_inputThreadStarted = 0;
+
 static volatile int g_menuOpen = 0;
+static int g_currentPage = 0;
+static int g_selectedIndex = 0;
+
+static const char *g_pageNames[PAGE_COUNT] = {
+    "Main Menu",
+    "Player",
+    "Weapons",
+    "Vehicles",
+    "Teleport",
+    "World",
+    "Time",
+    "Weather",
+    "Misc",
+    "Settings"
+};
+
+static const char *g_mainOptions[MAIN_OPTION_COUNT] = {
+    "Player",
+    "Weapons",
+    "Vehicles",
+    "Teleport",
+    "World",
+    "Time",
+    "Weather",
+    "Misc",
+    "Settings"
+};
+
+static const char *g_playerOptions[] = {
+    "God Mode",
+    "Never Wanted",
+    "Infinite Stamina",
+    "Super Jump",
+    "Fast Run",
+    "No Ragdoll",
+    "Max Health"
+};
+
+static const char *g_weaponOptions[] = {
+    "Infinite Ammo",
+    "No Reload",
+    "Explosive Ammo",
+    "Fire Ammo",
+    "Vehicle Rockets",
+    "Weapon Loadout"
+};
+
+static const char *g_vehicleOptions[] = {
+    "Vehicle Spawner",
+    "Repair Vehicle",
+    "Vehicle God Mode",
+    "Speed Boost",
+    "Vehicle Colours",
+    "Personal Vehicle"
+};
+
+static const char *g_teleportOptions[] = {
+    "Waypoint Teleport",
+    "Airport",
+    "Military Base",
+    "Mount Chiliad",
+    "City Centre",
+    "Custom Coordinates"
+};
+
+static const char *g_worldOptions[] = {
+    "Traffic Control",
+    "Pedestrian Control",
+    "Gravity",
+    "World Speed",
+    "Clear Area"
+};
+
+static const char *g_timeOptions[] = {
+    "Morning",
+    "Midday",
+    "Evening",
+    "Midnight",
+    "Freeze Time"
+};
+
+static const char *g_weatherOptions[] = {
+    "Sunny",
+    "Clear",
+    "Cloudy",
+    "Rain",
+    "Thunder",
+    "Snow"
+};
+
+static const char *g_miscOptions[] = {
+    "Cash Options",
+    "Unlock Extras",
+    "Map Options",
+    "Game Options"
+};
+
+static const char *g_settingsOptions[] = {
+    "Menu Position",
+    "Menu Scale",
+    "Sound",
+    "Theme",
+    "Reset Menu"
+};
+
+static const char **GetCurrentOptions(int *count)
+{
+    switch (g_currentPage) {
+        case 0:
+            *count = MAIN_OPTION_COUNT;
+            return g_mainOptions;
+
+        case 1:
+            *count = sizeof(g_playerOptions) / sizeof(g_playerOptions[0]);
+            return g_playerOptions;
+
+        case 2:
+            *count = sizeof(g_weaponOptions) / sizeof(g_weaponOptions[0]);
+            return g_weaponOptions;
+
+        case 3:
+            *count = sizeof(g_vehicleOptions) / sizeof(g_vehicleOptions[0]);
+            return g_vehicleOptions;
+
+        case 4:
+            *count = sizeof(g_teleportOptions) / sizeof(g_teleportOptions[0]);
+            return g_teleportOptions;
+
+        case 5:
+            *count = sizeof(g_worldOptions) / sizeof(g_worldOptions[0]);
+            return g_worldOptions;
+
+        case 6:
+            *count = sizeof(g_timeOptions) / sizeof(g_timeOptions[0]);
+            return g_timeOptions;
+
+        case 7:
+            *count = sizeof(g_weatherOptions) / sizeof(g_weatherOptions[0]);
+            return g_weatherOptions;
+
+        case 8:
+            *count = sizeof(g_miscOptions) / sizeof(g_miscOptions[0]);
+            return g_miscOptions;
+
+        case 9:
+            *count = sizeof(g_settingsOptions) / sizeof(g_settingsOptions[0]);
+            return g_settingsOptions;
+
+        default:
+            *count = 0;
+            return NULL;
+    }
+}
+
+static void PrintMenuState(void)
+{
+    int optionCount = 0;
+    const char **options = GetCurrentOptions(&optionCount);
+
+    final_printf(
+        "[Noah's Modz] Page: %s\n",
+        g_pageNames[g_currentPage]
+    );
+
+    for (int i = 0; i < optionCount; i++) {
+        final_printf(
+            "[Noah's Modz] %s %s\n",
+            i == g_selectedIndex ? ">" : " ",
+            options[i]
+        );
+    }
+}
+
+static void NavigateUp(void)
+{
+    int optionCount = 0;
+    GetCurrentOptions(&optionCount);
+
+    if (optionCount <= 0)
+        return;
+
+    if (g_selectedIndex == 0)
+        g_selectedIndex = optionCount - 1;
+    else
+        g_selectedIndex--;
+
+    PrintMenuState();
+}
+
+static void NavigateDown(void)
+{
+    int optionCount = 0;
+    GetCurrentOptions(&optionCount);
+
+    if (optionCount <= 0)
+        return;
+
+    g_selectedIndex++;
+
+    if (g_selectedIndex >= optionCount)
+        g_selectedIndex = 0;
+
+    PrintMenuState();
+}
+
+static void SelectOption(void)
+{
+    if (g_currentPage == 0) {
+        g_currentPage = g_selectedIndex + 1;
+        g_selectedIndex = 0;
+        PrintMenuState();
+        return;
+    }
+
+    int optionCount = 0;
+    const char **options = GetCurrentOptions(&optionCount);
+
+    if (g_selectedIndex >= 0 && g_selectedIndex < optionCount) {
+        final_printf(
+            "[Noah's Modz] Selected: %s\n",
+            options[g_selectedIndex]
+        );
+    }
+}
+
+static void GoBack(void)
+{
+    if (g_currentPage != 0) {
+        g_currentPage = 0;
+        g_selectedIndex = 0;
+        PrintMenuState();
+        return;
+    }
+
+    g_menuOpen = 0;
+    final_printf("[Noah's Modz] Menu closed\n");
+}
 
 static void HandleButtonPress(uint32_t button)
 {
     if (button == ORBIS_PAD_BUTTON_OPTIONS) {
         g_menuOpen = !g_menuOpen;
 
-        final_printf(
-            "[Noah's Modz] Menu state: %s\n",
-            g_menuOpen ? "OPEN" : "CLOSED"
-        );
+        if (g_menuOpen) {
+            g_currentPage = 0;
+            g_selectedIndex = 0;
+            final_printf("[Noah's Modz] Menu opened\n");
+            PrintMenuState();
+        } else {
+            final_printf("[Noah's Modz] Menu closed\n");
+        }
 
         return;
     }
@@ -36,18 +281,15 @@ static void HandleButtonPress(uint32_t button)
     if (!g_menuOpen)
         return;
 
-    if (button == ORBIS_PAD_BUTTON_UP)
-        final_printf("[Noah's Modz] UP\n");
-    else if (button == ORBIS_PAD_BUTTON_DOWN)
-        final_printf("[Noah's Modz] DOWN\n");
-    else if (button == ORBIS_PAD_BUTTON_LEFT)
-        final_printf("[Noah's Modz] LEFT\n");
-    else if (button == ORBIS_PAD_BUTTON_RIGHT)
-        final_printf("[Noah's Modz] RIGHT\n");
-    else if (button == ORBIS_PAD_BUTTON_CROSS)
-        final_printf("[Noah's Modz] CROSS / SELECT\n");
-    else if (button == ORBIS_PAD_BUTTON_CIRCLE)
-        final_printf("[Noah's Modz] CIRCLE / BACK\n");
+    if (button == ORBIS_PAD_BUTTON_UP) {
+        NavigateUp();
+    } else if (button == ORBIS_PAD_BUTTON_DOWN) {
+        NavigateDown();
+    } else if (button == ORBIS_PAD_BUTTON_CROSS) {
+        SelectOption();
+    } else if (button == ORBIS_PAD_BUTTON_CIRCLE) {
+        GoBack();
+    }
 }
 
 static void *InputThread(void *argument)
@@ -132,12 +374,6 @@ static void *InputThread(void *argument)
 
             if (pressedButtons & ORBIS_PAD_BUTTON_DOWN)
                 HandleButtonPress(ORBIS_PAD_BUTTON_DOWN);
-
-            if (pressedButtons & ORBIS_PAD_BUTTON_LEFT)
-                HandleButtonPress(ORBIS_PAD_BUTTON_LEFT);
-
-            if (pressedButtons & ORBIS_PAD_BUTTON_RIGHT)
-                HandleButtonPress(ORBIS_PAD_BUTTON_RIGHT);
 
             if (pressedButtons & ORBIS_PAD_BUTTON_CROSS)
                 HandleButtonPress(ORBIS_PAD_BUTTON_CROSS);
