@@ -15,6 +15,7 @@ ELF := $(BUILD_DIR)/NoahsModz.elf
 
 COMMON_DIR := $(ROOT)/common
 INCLUDE_DIR := $(ROOT)/include
+SOURCE_DIR := source
 
 DEFINES := \
 	-D_BSD_SOURCE=1 \
@@ -35,6 +36,7 @@ CFLAGS := \
 	-I$(GOLDHEN_SDK)/include \
 	-I$(COMMON_DIR) \
 	-I$(INCLUDE_DIR) \
+	-I$(SOURCE_DIR) \
 	$(DEFINES)
 
 LDFLAGS := \
@@ -55,6 +57,7 @@ LDFLAGS := \
 
 OBJECTS := \
 	$(BUILD_DIR)/main.o \
+	$(BUILD_DIR)/menu_draw_list.o \
 	$(BUILD_DIR)/plugin_common.o
 
 .PHONY: all check clean
@@ -74,7 +77,10 @@ $(BUILD_DIR):
 $(OUTPUT_DIR):
 	mkdir -p $(OUTPUT_DIR)
 
-$(BUILD_DIR)/main.o: source/main.c | $(BUILD_DIR)
+$(BUILD_DIR)/main.o: $(SOURCE_DIR)/main.c $(SOURCE_DIR)/menu_draw_list.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< -o $@
+
+$(BUILD_DIR)/menu_draw_list.o: $(SOURCE_DIR)/menu_draw_list.c $(SOURCE_DIR)/menu_draw_list.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< -o $@
 
 $(BUILD_DIR)/plugin_common.o: $(COMMON_DIR)/plugin_common.c | $(BUILD_DIR)
