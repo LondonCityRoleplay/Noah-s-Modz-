@@ -1,14 +1,17 @@
-
 #include "menu_render.h"
+#include <stdio.h>
 
 #define MENU_X          70.0f
 #define MENU_Y          90.0f
 #define MENU_WIDTH      460.0f
 #define MENU_HEIGHT     540.0f
+
 #define MENU_HEADER_H   76.0f
 #define MENU_ROW_H      38.0f
 #define MENU_TEXT_X     94.0f
-#define MENU_FIRST_ROW  205.0f
+
+#define MENU_LIST_Y     280.0f
+#define MENU_VISIBLE    7
 
 #define COLOUR_PANEL       0xE6101724
 #define COLOUR_HEADER      0xF01B293A
@@ -27,6 +30,10 @@ void NoahMenuRender_Build(
 )
 {
     int i;
+    int startIndex;
+    int endIndex;
+    int visibleCount;
+    char pageCounter[32];
     float rowY;
 
     if (list == 0) {
@@ -38,6 +45,36 @@ void NoahMenuRender_Build(
     if (optionCount < 0) {
         optionCount = 0;
     }
+
+    if (selectedIndex < 0) {
+        selectedIndex = 0;
+    }
+
+    if (optionCount > 0 && selectedIndex >= optionCount) {
+        selectedIndex = optionCount - 1;
+    }
+
+    startIndex = 0;
+
+    if (optionCount > MENU_VISIBLE) {
+        startIndex = selectedIndex - (MENU_VISIBLE / 2);
+
+        if (startIndex < 0) {
+            startIndex = 0;
+        }
+
+        if (startIndex + MENU_VISIBLE > optionCount) {
+            startIndex = optionCount - MENU_VISIBLE;
+        }
+    }
+
+    endIndex = startIndex + MENU_VISIBLE;
+
+    if (endIndex > optionCount) {
+        endIndex = optionCount;
+    }
+
+    visibleCount = endIndex - startIndex;
 
     NoahMenuDrawList_AddRectangle(
         list,
@@ -96,6 +133,25 @@ void NoahMenuRender_Build(
         );
     }
 
+    if (optionCount > 0) {
+        snprintf(
+            pageCounter,
+            sizeof(pageCounter),
+            "%d / %d",
+            selectedIndex + 1,
+            optionCount
+        );
+
+        NoahMenuDrawList_AddText(
+            list,
+            pageCounter,
+            MENU_X + MENU_WIDTH - 95.0f,
+            MENU_Y + 100.0f,
+            0.30f,
+            COLOUR_MUTED
+        );
+    }
+
     NoahMenuDrawList_AddRectangle(
         list,
         MENU_X + 18.0f,
@@ -105,12 +161,9 @@ void NoahMenuRender_Build(
         COLOUR_DIVIDER
     );
 
-    for (i = 0; i < optionCount; i++) {
-        rowY = MENU_FIRST_ROW + ((float)i * MENU_ROW_H);
-
-        if (rowY + MENU_ROW_H > MENU_Y + MENU_HEIGHT - 12.0f) {
-            break;
-        }
+    for (i = startIndex; i < endIndex; i++) {
+        rowY = MENU_LIST_Y +
+            ((float)(i - startIndex) * MENU_ROW_H);
 
         if (i == selectedIndex) {
             NoahMenuDrawList_AddRectangle(
@@ -140,9 +193,33 @@ void NoahMenuRender_Build(
                 MENU_TEXT_X,
                 rowY + 7.0f,
                 0.34f,
-                i == selectedIndex ? COLOUR_WHITE : COLOUR_MUTED
+                i == selectedIndex
+                    ? COLOUR_WHITE
+                    : COLOUR_MUTED
             );
         }
+    }
+
+    if (startIndex > 0) {
+        NoahMenuDrawList_AddText(
+            list,
+            "^ MORE ABOVE",
+            MENU_TEXT_X,
+            MENU_LIST_Y - 18.0f,
+            0.22f,
+            COLOUR_MUTED
+        );
+    }
+
+    if (endIndex < optionCount) {
+        NoahMenuDrawList_AddText(
+            list,
+            "v MORE BELOW",
+            MENU_TEXT_X,
+            MENU_LIST_Y + (visibleCount * MENU_ROW_H),
+            0.22f,
+            COLOUR_MUTED
+        );
     }
 
     NoahMenuDrawList_AddRectangle(
