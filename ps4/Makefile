@@ -47,6 +47,8 @@ LDFLAGS := \
 	-L$(GOLDHEN_SDK) \
 	-lSceLibcInternal \
 	-lGoldHEN_Hook \
+	-lScePad \
+	-lSceUserService \
 	-lkernel \
 	-lSceSysmodule
 
